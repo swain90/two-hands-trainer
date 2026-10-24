@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Two Hands Trainer</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Manrope:wght@400;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: one-screen practice stand. Transport + drill picker on top, scrolling roll in the middle,
+   88-key keyboard pinned under it, per-hand scorecards on the right. Single deliberate dark theme
+   (a lit music stand in a dark room). */
+:root {
+  --bg: #15121a;
+  --panel: #1f1a26;
+  --panel-2: #2a2333;
+  --line: #3a3144;
+  --fg: #efe8dc;
+  --muted: #a39a90;
+  --lh: #6fa8ff;
+  --rh: #f3a83c;
+  --good: #5fcf8f;
+  --bad: #ee6a57;
+  --now: #efe8dc;
+  --display: "Fraunces", "Iowan Old Style", Georgia, serif;
+  --body: "Manrope", "Segoe UI", system-ui, sans-serif;
+  --mono: "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 14px;
+  display: flex; flex-direction: column; gap: 12px;
+  padding-block: 12px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+h1 { font-family: var(--display); font-weight: 500; font-size: 22px; margin: 0; letter-spacing: -0.01em; }
+h1 em { font-style: italic; color: var(--rh); }
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+.status { font-family: var(--mono); font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--bad); }
+.dot.on { background: var(--good); }
+button, select, input[type=number] {
+  font: inherit; color: var(--fg); background: var(--panel-2); border: 1px solid var(--line);
+  border-radius: 6px; padding: 7px 12px; cursor: pointer;
+}
+button.primary { background: var(--rh); color: #1a1208; border-color: transparent; font-weight: 700; }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--rh); outline-offset: 2px; }
+button:disabled { opacity: .45; cursor: default; }
+label.ctl { display: flex; flex-direction: column; gap: 4px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+label.ctl > * { letter-spacing: 0; text-transform: none; font-size: 13px; }
+input[type=range] { width: 140px; accent-color: var(--rh); }
+.main { display: grid; grid-template-columns: 1fr 270px; gap: 12px; flex: 1; min-height: 0; }
+.stage { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+.drillbar { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 16px; padding: 10px 12px; }
+.drillbar p { margin: 0; color: var(--muted); flex: 1 1 240px; min-width: 0; font-size: 13px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; background: transparent; padding: 6px 10px; }
+.seg button[aria-pressed=true] { background: var(--panel-2); color: var(--rh); font-weight: 700; }
+#roll { width: 100%; flex: 1; min-height: 180px; display: block; border-radius: 10px; }
+#keys { width: 100%; height: 86px; display: block; border-radius: 6px; }
+.beats { display: flex; gap: 6px; align-items: center; padding: 0 4px; height: 18px; }
+.beats span { width: 14px; height: 14px; border-radius: 50%; background: var(--panel-2); border: 1px solid var(--line); }
+.beats span.hit { background: var(--fg); }
+.beats span.one.hit { background: var(--rh); }
+.beats b { font-family: var(--mono); font-size: 12px; color: var(--muted); margin-left: 8px; font-weight: 400; }
+.side { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: auto; }
+.card { padding: 12px 14px; }
+.card h2 { margin: 0 0 8px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+.card.lh h2 { color: var(--lh); } .card.rh h2 { color: var(--rh); }
+.big { font-family: var(--mono); font-size: 30px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+.big small { font-size: 13px; color: var(--muted); font-weight: 400; margin-left: 4px; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; font-size: 12px; margin-top: 8px; font-variant-numeric: tabular-nums; }
+.kv dt { color: var(--muted); } .kv dd { margin: 0; font-family: var(--mono); text-align: right; }
+.tip { font-size: 12px; color: var(--muted); margin: 6px 0 0; line-height: 1.45; }
+.tip strong { color: var(--fg); }
+.coach { white-space: pre-wrap; font-family: var(--mono); font-size: 11px; line-height: 1.5; color: var(--muted); max-height: 220px; overflow: auto; margin: 8px 0 0; }
+.help { font-size: 12px; color: var(--muted); line-height: 1.5; }
+.help kbd { font-family: var(--mono); background: var(--panel-2); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; }
+@media (max-width: 860px) { .main { grid-template-columns: 1fr; } .side { overflow: visible; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="top">
+  <h1>Two Hands <em>Trainer</em></h1>
+  <div class="status"><span class="dot" id="dot"></span><span id="midiStatus">No MIDI device</span></div>
+  <button id="connect">Connect keyboard</button>
+  <select id="inputs" aria-label="MIDI input" hidden></select>
+  <span style="flex:1"></span>
+  <label class="ctl">Tempo <span><input type="range" id="tempo" min="40" max="140" value="72" aria-label="Tempo"> <b id="tempoVal" style="font-family:var(--mono)">72</b> BPM</span></label>
+  <label class="ctl">Split (LH below) <select id="split"><option value="55">G3</option><option value="60" selected>C4 (middle C)</option><option value="64">E4</option></select></label>
+  <label class="ctl">Window <select id="window"><option value="250">Relaxed ±250ms</option><option value="180" selected>Normal ±180ms</option><option value="100">Strict ±100ms</option></select></label>
+  <label class="ctl">Hands <span class="seg" id="hands"><button data-h="L" aria-pressed="false">Left</button><button data-h="B" aria-pressed="true">Both</button><button data-h="R" aria-pressed="false">Right</button></span></label>
+  <label class="ctl"><span style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="autoTempo"> Auto +2 BPM on clean loops</span></label>
+  <button id="preview">Preview drill</button>
+  <button id="start" class="primary">Start</button>
+</div>
+
+<div class="main">
+  <div class="stage">
+    <div class="panel drillbar">
+      <label class="ctl">Drill <select id="drill"></select></label>
+      <p id="drillDesc"></p>
+      <div class="beats" id="beats"><span class="one"></span><span></span><span></span><span></span><b id="loopCount">bar – · loop 0</b></div>
+    </div>
+    <canvas id="roll" class="panel"></canvas>
+    <canvas id="keys"></canvas>
+  </div>
+  <div class="side">
+    <div class="panel card lh"><h2>Left hand</h2><div class="big" id="lhPct">–<small>on time</small></div>
+      <dl class="kv"><dt>Hit / expected</dt><dd id="lhHits">0 / 0</dd><dt>Missed</dt><dd id="lhMiss">0</dd><dt>Extra notes</dt><dd id="lhExtra">0</dd><dt>Avg timing</dt><dd id="lhOff">–</dd><dt>Spread</dt><dd id="lhSd">–</dd></dl>
+      <p class="tip" id="lhTip"></p></div>
+    <div class="panel card rh"><h2>Right hand</h2><div class="big" id="rhPct">–<small>on time</small></div>
+      <dl class="kv"><dt>Hit / expected</dt><dd id="rhHits">0 / 0</dd><dt>Missed</dt><dd id="rhMiss">0</dd><dt>Extra notes</dt><dd id="rhExtra">0</dd><dt>Avg timing</dt><dd id="rhOff">–</dd><dt>Spread</dt><dd id="rhSd">–</dd></dl>
+      <p class="tip" id="rhTip"></p></div>
+    <div class="panel card"><h2>Coach report</h2>
+      <p class="tip" id="verdict">Press Start. You get a one-bar count-in, then the drill loops until you stop.</p>
+      <div style="display:flex;gap:8px;margin-top:8px"><button id="copy" disabled>Copy report</button><button id="clearLog">Clear history</button></div>
+      <pre class="coach" id="report" hidden></pre></div>
+    <div class="panel card help"><h2>How it works</h2>
+      Notes below the split point count as left hand, above as right. Each hand is graded on its own: a note is a hit if you play the right pitch within the timing window; early is shown as −, late as +.<br><br>
+      No keyboard plugged in? Test with the computer keyboard: <kbd>A</kbd>–<kbd>K</kbd> = C4–C5 (right hand), <kbd>Z</kbd>–<kbd>M</kbd> = C3–B3 (left hand).
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+// ---------- Drills (original exercises; beat positions are 0-based within the loop) ----------
+const n = (b, len, note) => ({ b, len, note });
+const DRILLS = [
+  { id: 'anchor', name: '1 · Anchor', bars: 2, desc: 'Left hand holds a whole note while the right walks a scale. The goal: the left hand lands on beat 1 without flinching when the right hand is busy.',
+    lh: [n(0, 4, 48), n(4, 4, 43)], rh: [n(0,1,60), n(1,1,62), n(2,1,64), n(3,1,65), n(4,1,67), n(5,1,65), n(6,1,64), n(7,1,62)] },
+  { id: 'halves', name: '2 · Half against quarter', bars: 2, desc: 'Left hand half notes, right hand quarters. Two left-hand notes per bar, four right-hand notes. Count “1-2-3-4” out loud; the left hand only moves on 1 and 3.',
+    lh: [n(0,2,48), n(2,2,43), n(4,2,41), n(6,2,43)], rh: [n(0,1,60), n(1,1,64), n(2,1,67), n(3,1,64), n(4,1,65), n(5,1,62), n(6,1,59), n(7,1,62)] },
+  { id: 'alberti', name: '3 · Alberti bass', bars: 2, desc: 'Left hand plays a broken chord in eighths (low-high-mid-high) while the right holds half notes. The left hand is the busy one now; keep the right hand relaxed and sustained.',
+    lh: [0,1,2,3,4,5,6,7].flatMap(k => [n(k, .5, 48), n(k+.5, .5, 55)]).map((x,i) => (i%4===2 ? n(x.b,.5,52) : x)),
+    rh: [n(0,2,64), n(2,2,67), n(4,2,65), n(6,2,64)] },
+  { id: 'offbeat', name: '4 · Off-beats', bars: 2, desc: 'Left hand on the beats, right hand on the “ands”. The hands never play together. If the right hand keeps drifting onto the beat, slow down until the “and” is comfortable.',
+    lh: [n(0,1,48), n(1,1,55), n(2,1,48), n(3,1,55), n(4,1,45), n(5,1,52), n(6,1,45), n(7,1,52)],
+    rh: [n(.5,.5,64), n(1.5,.5,64), n(2.5,.5,64), n(3.5,.5,64), n(4.5,.5,62), n(5.5,.5,62), n(6.5,.5,62), n(7.5,.5,62)] },
+  { id: 'arp', name: '5 · Arpeggio bed', bars: 2, desc: 'A flowing left-hand arpeggio in eighths under a slow right-hand melody. This is the texture behind most ballad-style piano pieces; the left hand has to stay even while the right sings.',
+    lh: [48,52,55,60,55,52,48,52, 45,48,52,57,52,48,45,48].map((p,i) => n(i*.5, .5, p)), rh: [n(0,2,64), n(2,2,67), n(4,3,72), n(7,1,71)] },
+  { id: 'dotted', name: '6 · Dotted left hand', bars: 2, desc: 'Right hand straight quarters, left hand a dotted rhythm (long-short). The left hand\'s second note lands on the “and” of 2. Feel the pull against the steady right hand.',
+    lh: [n(0,1.5,48), n(1.5,.5,55), n(2,1.5,48), n(3.5,.5,55), n(4,1.5,45), n(5.5,.5,52), n(6,1.5,45), n(7.5,.5,52)],
+    rh: [n(0,1,64), n(1,1,64), n(2,1,67), n(3,1,67), n(4,1,69), n(5,1,69), n(6,1,67), n(7,1,67)] },
+  { id: 'three2', name: '7 · Three against two', bars: 2, desc: 'Left hand plays two notes per bar, right hand three evenly spaced notes per bar. Say “not dif-fi-cult” per bar: “not” together, then the hands alternate.',
+    lh: [n(0,2,48), n(2,2,55), n(4,2,45), n(6,2,52)], rh: [n(0,4/3,64), n(4/3,4/3,67), n(8/3,4/3,72), n(4,4/3,62), n(16/3,4/3,65), n(20/3,4/3,69)] },
+];
+
+// ---------- State ----------
+const $ = id => document.getElementById(id);
+const state = {
+  midi: null, input: null, tempo: 72, split: 60, windowMs: 180, hands: 'B', drill: DRILLS[0],
+  playing: false, t0: 0, countInBeats: 4, loopBeats: 8, loop: -1, instances: [], lastSpawned: -1,
+  stats: null, held: new Map(), log: [], audio: null, previewing: false, lastMetroBeat: -1, nextClick: 0,
+};
+try { const s = JSON.parse(localStorage.getItem('tht-settings') || '{}'); Object.assign(state, { tempo: s.tempo ?? 72, split: s.split ?? 60, windowMs: s.windowMs ?? 180 }); state.log = JSON.parse(localStorage.getItem('tht-log') || '[]'); } catch (e) {}
+const saveSettings = () => { try { localStorage.setItem('tht-settings', JSON.stringify({ tempo: state.tempo, split: state.split, windowMs: state.windowMs })); } catch (e) {} };
+const beatMs = () => 60000 / state.tempo;
+const NAMES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+const noteName = p => NAMES[p % 12] + (Math.floor(p / 12) - 1);
+const handOf = p => (p < state.split ? 'L' : 'R');
+const activeHands = () => state.hands === 'B' ? ['L', 'R'] : [state.hands];
+
+// ---------- UI wiring ----------
+for (const d of DRILLS) { const o = document.createElement('option'); o.value = d.id; o.textContent = d.name; $('drill').appendChild(o); }
+$('drill').onchange = () => { state.drill = DRILLS.find(d => d.id === $('drill').value); $('drillDesc').textContent = state.drill.desc; state.loopBeats = state.drill.bars * 4; };
+$('drill').onchange();
+$('tempo').value = state.tempo; $('tempoVal').textContent = state.tempo;
+$('tempo').oninput = () => { state.tempo = +$('tempo').value; $('tempoVal').textContent = state.tempo; saveSettings(); };
+$('split').value = String(state.split); $('split').onchange = () => { state.split = +$('split').value; saveSettings(); };
+$('window').value = String(state.windowMs); $('window').onchange = () => { state.windowMs = +$('window').value; saveSettings(); };
+$('hands').querySelectorAll('button').forEach(b => b.onclick = () => { state.hands = b.dataset.h; $('hands').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); });
+$('clearLog').onclick = () => { state.log = []; try { localStorage.removeItem('tht-log'); } catch (e) {} $('verdict').textContent = 'History cleared.'; };
+
+// ---------- MIDI ----------
+function setStatus(text, ok) { $('midiStatus').textContent = text; $('dot').classList.toggle('on', !!ok); }
+async function connectMidi() {
+  if (!navigator.requestMIDIAccess) { setStatus('Web MIDI not supported here. Open this file in Chrome or Edge.', false); return; }
+  try {
+    state.midi = await navigator.requestMIDIAccess({ sysex: false });
+    state.midi.onstatechange = refreshInputs;
+    refreshInputs();
+  } catch (e) { setStatus('MIDI access denied (' + (e.message || e) + ')', false); }
+}
+function refreshInputs() {
+  const sel = $('inputs'); sel.innerHTML = ''; const ins = [...state.midi.inputs.values()];
+  if (!ins.length) { setStatus('No MIDI device. Plug in the DEP-10 via USB and power it on.', false); sel.hidden = true; return; }
+  for (const i of ins) { const o = document.createElement('option'); o.value = i.id; o.textContent = i.name; sel.appendChild(o); }
+  sel.hidden = ins.length < 2;
+  const pref = ins.find(i => /donner|dep/i.test(i.name)) || ins[0];
+  sel.value = pref.id; useInput(pref);
+  sel.onchange = () => useInput(ins.find(i => i.id === sel.value));
+}
+function useInput(input) {
+  if (state.input) state.input.onmidimessage = null;
+  state.input = input; input.onmidimessage = onMidi; setStatus('Listening: ' + input.name, true);
+}
+function onMidi(ev) {
+  const [st, d1, d2] = ev.data; const cmd = st & 0xf0; const t = ev.timeStamp || performance.now();
+  if (cmd === 0x90 && d2 > 0) noteOn(d1, d2, t);
+  else if (cmd === 0x80 || (cmd === 0x90 && d2 === 0)) noteOff(d1);
+}
+$('connect').onclick = connectMidi;
+
+// Computer-keyboard fallback for testing without the piano.
+const KEYMAP = { a:60, w:61, s:62, e:63, d:64, f:65, t:66, g:67, y:68, h:69, u:70, j:71, k:72, z:48, x:50, c:52, v:53, b:55, n:57, m:59 };
+document.addEventListener('keydown', e => { if (e.repeat || e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT') return; const p = KEYMAP[e.key.toLowerCase()]; if (p) { noteOn(p, 90, performance.now()); e.preventDefault(); } if (e.key === ' ') { e.preventDefault(); $('start').click(); } });
+document.addEventListener('keyup', e => { const p = KEYMAP[e.key.toLowerCase()]; if (p) noteOff(p); });
+
+// ---------- Audio (metronome + preview synth) ----------
+function audio() { if (!state.audio) state.audio = new (window.AudioContext || window.webkitAudioContext)(); if (state.audio.state === 'suspended') state.audio.resume(); return state.audio; }
+function click(atAudioTime, accent) {
+  const ac = audio(); const o = ac.createOscillator(); const g = ac.createGain();
+  o.frequency.value = accent ? 1760 : 1175; g.gain.setValueAtTime(accent ? .35 : .2, atAudioTime); g.gain.exponentialRampToValueAtTime(.001, atAudioTime + .05);
+  o.connect(g).connect(ac.destination); o.start(atAudioTime); o.stop(atAudioTime + .06);
+}
+function tone(pitch, atAudioTime, dur, vol) {
+  const ac = audio(); const o = ac.createOscillator(); const g = ac.createGain(); o.type = 'triangle';
+  o.frequency.value = 440 * Math.pow(2, (pitch - 69) / 12);
+  g.gain.setValueAtTime(0, atAudioTime); g.gain.linearRampToValueAtTime(vol, atAudioTime + .01); g.gain.exponentialRampToValueAtTime(.001, atAudioTime + dur);
+  o.connect(g).connect(ac.destination); o.start(atAudioTime); o.stop(atAudioTime + dur + .02);
+}
+// perf-time (ms) -> audio-time (s), established at transport start
+let perfToAudio = 0;
+const audioAt = perfMs => perfMs / 1000 + perfToAudio;
+
+// ---------- Transport ----------
+function start() {
+  const ac = audio(); perfToAudio = ac.currentTime - performance.now() / 1000;
+  state.playing = true; state.t0 = performance.now() + state.countInBeats * beatMs();
+  state.loop = -1; state.instances = []; state.lastSpawned = -1; state.lastMetroBeat = -1; state.nextClick = -state.countInBeats;
+  state.stats = { L: freshHand(), R: freshHand(), loops: [], startTempo: state.tempo, started: new Date() };
+  $('start').textContent = 'Stop'; $('preview').disabled = true; $('copy').disabled = true; $('report').hidden = true;
+  $('verdict').textContent = 'Count-in…';
+  spawnLoop(0);
+}
+function stop() {
+  state.playing = false; $('start').textContent = 'Start'; $('preview').disabled = false;
+  // Resolve any instances still inside their window.
+  const beat = currentBeat(performance.now());
+  for (const i of state.instances) if (i.pending && !i.matched && beat > i.beatAbs) { i.pending = false; i.missed = true; state.stats[i.hand].missed++; }
+  finishReport();
+}
+$('start').onclick = () => state.playing ? stop() : start();
+const freshHand = () => ({ hits: 0, expected: 0, missed: 0, extra: 0, offsets: [], missSpots: {} });
+
+function spawnLoop(k) {
+  const d = state.drill; const base = k * state.loopBeats;
+  for (const h of ['L', 'R']) {
+    if (!activeHands().includes(h)) continue;
+    for (const ev of (h === 'L' ? d.lh : d.rh)) state.instances.push({ hand: h, note: ev.note, len: ev.len, b: ev.b, beatAbs: base + ev.b, loop: k, matched: false, missed: false, pending: true, off: 0 });
+  }
+  state.lastSpawned = k;
+}
+function currentBeat(t) { return (t - state.t0) / beatMs(); }
+
+function noteOn(pitch, vel, t) {
+  state.held.set(pitch, handOf(pitch));
+  if (!state.playing) return;
+  const beat = currentBeat(t); if (beat < -0.5) return; // count-in, ignore
+  const h = handOf(pitch); if (!activeHands().includes(h)) return;
+  const winB = state.windowMs / beatMs();
+  let best = null, bestD = Infinity;
+  for (const i of state.instances) {
+    if (i.hand !== h || i.note !== pitch || i.matched || i.missed) continue;
+    const dd = beat - i.beatAbs; if (Math.abs(dd) <= winB && Math.abs(dd) < bestD) { best = i; bestD = Math.abs(dd); }
+  }
+  if (best) { best.matched = true; best.pending = false; best.off = (beat - best.beatAbs) * beatMs(); state.stats[h].hits++; state.stats[h].offsets.push(best.off); }
+  else state.stats[h].extra++;
+  updateCards();
+}
+function noteOff(pitch) { state.held.delete(pitch); }
+
+// ---------- Main loop ----------
+let lastBeatLit = -1;
+function frame() {
+  const now = performance.now();
+  if (state.playing) {
+    const beat = currentBeat(now); const winB = state.windowMs / beatMs();
+    // metronome scheduling with 120ms lookahead
+    while (state.nextClick * beatMs() + state.t0 < now + 120) {
+      const b = state.nextClick; click(audioAt(state.t0 + b * beatMs()), ((b % 4) + 4) % 4 === 0); state.nextClick++;
+    }
+    const k = Math.floor(beat / state.loopBeats);
+    if (k > state.loop) {
+      if (state.loop >= 0) closeLoop(state.loop);
+      state.loop = k; if (beat >= 0) $('verdict').textContent = 'Loop ' + (k + 1) + '…';
+    }
+    if (beat + 6 > (state.lastSpawned + 1) * state.loopBeats) spawnLoop(state.lastSpawned + 1);
+    for (const i of state.instances) {
+      if (i.pending && beat > i.beatAbs + winB) { i.pending = false; if (!i.matched) { i.missed = true; state.stats[i.hand].missed++; const key = i.hand + '|' + i.b; state.stats[i.hand].missSpots[key] = (state.stats[i.hand].missSpots[key] || 0) + 1; updateCards(); } }
+      if (!i.counted && beat >= i.beatAbs - 0.001) { i.counted = true; state.stats[i.hand].expected++; }
+    }
+    // beat lights
+    const bi = Math.floor(beat); if (bi !== lastBeatLit) { lastBeatLit = bi; const dots = $('beats').querySelectorAll('span'); dots.forEach((d, j) => d.classList.toggle('hit', ((bi % 4) + 4) % 4 === j)); const bar = beat < 0 ? '–' : Math.floor((bi % state.loopBeats) / 4) + 1; $('loopCount').textContent = 'bar ' + bar + ' · loop ' + Math.max(0, k + 1); }
+    drawRoll(beat);
+  } else drawRoll(null);
+  drawKeys();
+  requestAnimationFrame(frame);
+}
+function closeLoop(k) {
+  const inst = state.instances.filter(i => i.loop === k);
+  const res = {}; let clean = true;
+  for (const h of activeHands()) { const mine = inst.filter(i => i.hand === h); const hit = mine.filter(i => i.matched).length; res[h] = { hit, total: mine.length }; if (mine.length && hit / mine.length < .9) clean = false; }
+  state.stats.loops.push(res);
+  if ($('autoTempo').checked && clean && state.tempo < 140) { state.tempo += 2; $('tempo').value = state.tempo; $('tempoVal').textContent = state.tempo; }
+  state.instances = state.instances.filter(i => i.loop >= k); // drop old loop after it closes
+}
+
+// ---------- Drawing ----------
+const roll = $('roll'), keys = $('keys');
+function fit(c) { const r = c.getBoundingClientRect(); const dpr = window.devicePixelRatio || 1; if (c.width !== Math.round(r.width * dpr) || c.height !== Math.round(r.height * dpr)) { c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr); } const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); return [g, r.width, r.height]; }
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+function drawRoll(beat) {
+  const [g, W, H] = fit(roll); g.clearRect(0, 0, W, H);
+  const nowX = W * .22, ppb = (W - nowX) / 4.2, lanes = { R: [8, H / 2 - 6], L: [H / 2 + 6, H - 8] };
+  const d = state.drill; const hands = activeHands();
+  // lane backgrounds + pitch ranges
+  const ranges = { L: pitchRange(d.lh), R: pitchRange(d.rh) };
+  for (const h of ['L', 'R']) {
+    const [y0, y1] = lanes[h]; g.fillStyle = hands.includes(h) ? css('--panel-2') : css('--panel'); g.fillRect(0, y0, W, y1 - y0);
+    g.fillStyle = css('--muted'); g.font = '11px ' + css('--body'); g.fillText(h === 'L' ? 'LEFT HAND' : 'RIGHT HAND', 10, y0 + 14);
+  }
+  // bar/beat grid relative to current beat
+  const b0 = beat == null ? 0 : beat;
+  g.strokeStyle = css('--line'); g.lineWidth = 1;
+  for (let b = Math.floor(b0 - 1); b < b0 + 5; b++) { const x = nowX + (b - b0) * ppb; g.globalAlpha = ((b % 4) + 4) % 4 === 0 ? 1 : .4; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); }
+  g.globalAlpha = 1;
+  // notes
+  const items = beat == null ? previewInstances() : state.instances;
+  for (const i of items) {
+    if (!hands.includes(i.hand)) continue;
+    const x = nowX + (i.beatAbs - b0) * ppb; const w = Math.max(6, i.len * ppb - 3); if (x + w < 0 || x > W) continue;
+    const [y0, y1] = lanes[i.hand]; const r = ranges[i.hand]; const rows = r[1] - r[0] + 1; const rh = Math.min(22, (y1 - y0 - 20) / rows);
+    const y = y1 - 6 - (i.note - r[0] + 1) * rh;
+    g.fillStyle = i.missed ? css('--bad') : i.matched ? css('--good') : css(i.hand === 'L' ? '--lh' : '--rh');
+    g.globalAlpha = i.missed || i.matched ? .85 : (x + w < nowX ? .3 : 1);
+    g.beginPath(); g.roundRect(x, y, w, rh - 2, 3); g.fill(); g.globalAlpha = 1;
+    if (w > 26) { g.fillStyle = '#15121a'; g.font = '600 10px ' + css('--mono'); g.fillText(noteName(i.note), x + 4, y + rh - 7); }
+    if (i.matched && Math.abs(i.off) > 40) { g.fillStyle = css('--fg'); g.font = '10px ' + css('--mono'); g.fillText((i.off > 0 ? '+' : '') + Math.round(i.off), x, y - 3); }
+  }
+  // now line
+  g.strokeStyle = css('--now'); g.lineWidth = 2; g.beginPath(); g.moveTo(nowX, 0); g.lineTo(nowX, H); g.stroke();
+  if (beat != null && beat < 0) { g.fillStyle = css('--rh'); g.font = '700 28px ' + css('--display'); g.fillText(String(Math.ceil(-beat)), nowX + 12, H / 2 + 10); }
+}
+function pitchRange(evs) { const ps = evs.map(e => e.note); return [Math.min(...ps) - 1, Math.max(...ps) + 1]; }
+function previewInstances() { const d = state.drill; const out = []; for (const h of ['L', 'R']) for (const e of (h === 'L' ? d.lh : d.rh)) out.push({ hand: h, note: e.note, len: e.len, beatAbs: e.b, matched: false, missed: false, off: 0 }); return out; }
+
+function drawKeys() {
+  const [g, W, H] = fit(keys); g.clearRect(0, 0, W, H);
+  const white = []; for (let p = 21; p <= 108; p++) if (![1,3,6,8,10].includes(p % 12)) white.push(p);
+  const kw = W / white.length;
+  white.forEach((p, i) => { const held = state.held.get(p); g.fillStyle = held ? css(held === 'L' ? '--lh' : '--rh') : (p < state.split ? '#e9e2d6' : '#f4eee4'); g.fillRect(i * kw + .5, 0, kw - 1, H); if (p % 12 === 0) { g.fillStyle = '#8a8178'; g.font = '9px ' + css('--mono'); g.fillText(noteName(p), i * kw + 2, H - 4); } });
+  white.forEach((p, i) => { if ([4, 11].includes(p % 12) || p === 108) return; const bp = p + 1; const held = state.held.get(bp); g.fillStyle = held ? css(held === 'L' ? '--lh' : '--rh') : '#1b171f'; g.fillRect(i * kw + kw * .65, 0, kw * .7, H * .6); });
+  // split marker
+  const si = white.indexOf(state.split); if (si >= 0) { g.strokeStyle = css('--rh'); g.lineWidth = 2; g.beginPath(); g.moveTo(si * kw, 0); g.lineTo(si * kw, H); g.stroke(); }
+}
+
+// ---------- Stats + coaching ----------
+const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
+const sd = a => { if (a.length < 2) return 0; const m = mean(a); return Math.sqrt(mean(a.map(x => (x - m) ** 2))); };
+function handSummary(h) {
+  const s = state.stats[h]; const total = s.hits + s.missed; const pct = total ? Math.round(100 * s.hits / total) : null;
+  return { pct, total, m: mean(s.offsets), d: sd(s.offsets), ...s };
+}
+function updateCards() {
+  if (!state.stats) return;
+  for (const h of ['L', 'R']) {
+    const p = h.toLowerCase() + 'h'; const u = handSummary(h);
+    $(p + 'Pct').innerHTML = (u.pct == null ? '–' : u.pct + '%') + '<small>on time</small>';
+    $(p + 'Hits').textContent = u.hits + ' / ' + u.total; $(p + 'Miss').textContent = u.missed; $(p + 'Extra').textContent = u.extra;
+    $(p + 'Off').textContent = u.offsets.length ? (u.m > 0 ? '+' : '') + Math.round(u.m) + ' ms' : '–';
+    $(p + 'Sd').textContent = u.offsets.length > 1 ? '±' + Math.round(u.d) + ' ms' : '–';
+    $(p + 'Tip').innerHTML = tipFor(h, u);
+  }
+}
+function tipFor(h, u) {
+  if (!activeHands().includes(h)) return 'Not graded in this mode.';
+  if (!u.offsets.length && !u.missed) return '';
+  const parts = [];
+  if (u.pct != null && u.pct < 70) parts.push('<strong>Lots of misses.</strong> Drop the tempo 10–15 BPM and play this hand alone first.');
+  if (Math.abs(u.m) > 35) parts.push(u.m > 0 ? '<strong>Dragging</strong> (late on average). Think of the note starting slightly before the click.' : '<strong>Rushing</strong> (early on average). Breathe and let the click come to you.');
+  if (u.d > 60 && u.offsets.length > 6) parts.push('<strong>Uneven.</strong> Timing wanders a lot; the hand is not yet automatic at this tempo.');
+  if (u.extra > u.hits * .3 && u.hits > 4) parts.push('<strong>Extra notes.</strong> Wrong pitches or doubled presses; check your hand position on the split.');
+  if (!parts.length && u.pct >= 90) parts.push('Solid. Push the tempo.');
+  return parts.join(' ');
+}
+function finishReport() {
+  if (!state.stats) return; updateCards();
+  const s = state.stats; const L = handSummary('L'), R = handSummary('R'); const hands = activeHands();
+  const spots = []; for (const h of hands) for (const [k, c] of Object.entries(s[h].missSpots)) { const b = +k.split('|')[1]; spots.push({ h, bar: Math.floor(b / 4) + 1, beat: (b % 4) + 1, c }); }
+  spots.sort((a, b) => b.c - a.c);
+  const loops = s.loops.length;
+  const line = (h, u) => `${h === 'L' ? 'LH' : 'RH'}: ${u.hits}/${u.total} on time (${u.pct ?? 0}%), ${u.missed} missed, ${u.extra} extra · avg ${u.m > 0 ? '+' : ''}${Math.round(u.m)}ms (${u.m > 20 ? 'late' : u.m < -20 ? 'early' : 'centred'}) · spread ±${Math.round(u.d)}ms`;
+  let verdict;
+  if (!loops) verdict = 'Stopped before finishing a loop.';
+  else if (hands.length === 2) {
+    const weaker = (L.pct ?? 0) < (R.pct ?? 0) ? 'left' : 'right'; const gap = Math.abs((L.pct ?? 0) - (R.pct ?? 0));
+    verdict = gap > 15 ? `Your ${weaker} hand is the bottleneck (${gap} points behind). Practise it alone at this tempo until it is above 90%, then put the hands back together.` :
+      Math.min(L.pct ?? 0, R.pct ?? 0) >= 90 ? `Both hands above 90% at ${state.tempo} BPM. Raise the tempo 4–6 BPM or move to the next drill.` :
+      `Both hands are shaky at the same level, which usually means the tempo is too high for the coordination, not for either hand. Drop 10 BPM.`;
+  } else verdict = (hands[0] === 'L' ? L : R).pct >= 90 ? 'This hand is ready. Try it with both hands.' : 'Keep this hand alone a little longer at a slower tempo.';
+  $('verdict').textContent = verdict;
+  const report = [
+    `Two Hands Trainer report — ${s.started.toLocaleString()}`,
+    `Drill: ${state.drill.name} · ${s.startTempo}${state.tempo !== s.startTempo ? '→' + state.tempo : ''} BPM · hands: ${state.hands === 'B' ? 'both' : state.hands === 'L' ? 'left only' : 'right only'} · loops: ${loops} · window ±${state.windowMs}ms · split ${noteName(state.split)}`,
+    ...hands.map(h => line(h, h === 'L' ? L : R)),
+    spots.length ? 'Weak spots: ' + spots.slice(0, 5).map(x => `${x.h}H bar ${x.bar} beat ${x.beat} missed ${x.c}/${loops}`).join('; ') : 'Weak spots: none',
+    'Per-loop: ' + s.loops.map((r, i) => `${i + 1}:` + hands.map(h => `${h}${r[h].hit}/${r[h].total}`).join(' ')).join('  '),
+    'Verdict: ' + verdict,
+  ].join('\n');
+  $('report').textContent = report; $('report').hidden = false; $('copy').disabled = false;
+  $('copy').onclick = () => { navigator.clipboard.writeText(report).then(() => { $('copy').textContent = 'Copied'; setTimeout(() => $('copy').textContent = 'Copy report', 1500); }).catch(() => { const r = document.createRange(); r.selectNodeContents($('report')); getSelection().removeAllRanges(); getSelection().addRange(r); }); };
+  if (loops) { state.log.push({ when: s.started.toISOString(), drill: state.drill.id, tempo: state.tempo, hands: state.hands, L: L.pct, R: R.pct }); state.log = state.log.slice(-200); try { localStorage.setItem('tht-log', JSON.stringify(state.log)); } catch (e) {} }
+}
+
+// ---------- Preview (hear the drill once) ----------
+$('preview').onclick = () => {
+  if (state.playing) return; const ac = audio(); const t = ac.currentTime + .1; const bm = beatMs() / 1000;
+  for (let b = 0; b < state.loopBeats; b++) click(t + b * bm, b % 4 === 0);
+  for (const h of activeHands()) for (const e of (h === 'L' ? state.drill.lh : state.drill.rh)) tone(e.note, t + e.b * bm, Math.max(.15, e.len * bm * .9), h === 'L' ? .12 : .16);
+};
+
+window.addEventListener('resize', () => { drawRoll(state.playing ? currentBeat(performance.now()) : null); });
+requestAnimationFrame(frame);
+updateCards();
+</script>
+</body>
+</html>
