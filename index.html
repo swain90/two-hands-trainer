@@ -93,6 +93,7 @@ input[type=range] { width: 140px; accent-color: var(--rh); }
   <label class="ctl">Window <select id="window"><option value="300">Loose ±300ms</option><option value="250">Relaxed ±250ms</option><option value="180" selected>Normal ±180ms</option><option value="100">Strict ±100ms</option></select></label>
   <label class="ctl">Hands <span class="seg" id="hands"><button data-h="L" aria-pressed="false">Left</button><button data-h="B" aria-pressed="true">Both</button><button data-h="R" aria-pressed="false">Right</button></span></label>
   <label class="ctl"><span style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="autoTempo"> Auto +2 BPM on clean loops</span></label>
+  <label class="ctl">Transpose <select id="shift"><option value="24">+2 oct</option><option value="12">+1 oct</option><option value="0" selected>none</option><option value="-12">−1 oct</option><option value="-24">−2 oct</option></select></label>
   <label class="ctl">Latency <span><button id="calib" title="Measures the delay between the click you hear and the note the app receives">Calibrate</button> <b id="latVal" style="font-family:var(--mono)">0</b> ms</span></label>
   <button id="preview">Preview drill</button>
   <button id="start" class="primary">Start</button>
@@ -156,10 +157,10 @@ const state = {
   midi: null, input: null, tempo: 72, split: 60, windowMs: 180, hands: 'B', drill: DRILLS[0],
   playing: false, t0: 0, countInBeats: 4, loopBeats: 8, loop: -1, instances: [], lastSpawned: -1,
   stats: null, held: new Map(), log: [], audio: null, previewing: false, lastMetroBeat: -1, nextClick: 0,
-  latencyMs: 0, calib: null, lastNote: null,
+  latencyMs: 0, calib: null, lastNote: null, shift: 0,
 };
-try { const s = JSON.parse(localStorage.getItem('tht-settings') || '{}'); Object.assign(state, { tempo: s.tempo ?? 72, split: s.split ?? 60, windowMs: s.windowMs ?? 180, latencyMs: s.latencyMs ?? 0 }); state.log = JSON.parse(localStorage.getItem('tht-log') || '[]'); } catch (e) {}
-const saveSettings = () => { try { localStorage.setItem('tht-settings', JSON.stringify({ tempo: state.tempo, split: state.split, windowMs: state.windowMs, latencyMs: state.latencyMs })); } catch (e) {} };
+try { const s = JSON.parse(localStorage.getItem('tht-settings') || '{}'); Object.assign(state, { tempo: s.tempo ?? 72, split: s.split ?? 60, windowMs: s.windowMs ?? 180, latencyMs: s.latencyMs ?? 0, shift: s.shift ?? 0 }); state.log = JSON.parse(localStorage.getItem('tht-log') || '[]'); } catch (e) {}
+const saveSettings = () => { try { localStorage.setItem('tht-settings', JSON.stringify({ tempo: state.tempo, split: state.split, windowMs: state.windowMs, latencyMs: state.latencyMs, shift: state.shift })); } catch (e) {} };
 const beatMs = () => 60000 / state.tempo;
 const NAMES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
 const noteName = p => NAMES[p % 12] + (Math.floor(p / 12) - 1);
@@ -202,11 +203,13 @@ function useInput(input) {
 }
 function onMidi(ev) {
   const [st, d1, d2] = ev.data; const cmd = st & 0xf0; const now = performance.now(); const t = (ev.timeStamp && Math.abs(ev.timeStamp - now) < 5000) ? ev.timeStamp : now;
-  if (cmd === 0x90 && d2 > 0) noteOn(d1, d2, t);
-  else if (cmd === 0x80 || (cmd === 0x90 && d2 === 0)) noteOff(d1);
+  const p = d1 + state.shift;
+  if (cmd === 0x90 && d2 > 0) noteOn(p, d2, t);
+  else if (cmd === 0x80 || (cmd === 0x90 && d2 === 0)) noteOff(p);
 }
 $('connect').onclick = connectMidi;
 $('latVal').textContent = state.latencyMs;
+$('shift').value = String(state.shift); $('shift').onchange = () => { state.shift = +$('shift').value; saveSettings(); };
 
 // Computer-keyboard fallback for testing without the piano.
 const KEYMAP = { a:60, w:61, s:62, e:63, d:64, f:65, t:66, g:67, y:68, h:69, u:70, j:71, k:72, z:48, x:50, c:52, v:53, b:55, n:57, m:59 };
@@ -248,7 +251,7 @@ function stop() {
   finishReport();
 }
 $('start').onclick = () => state.playing ? stop() : start();
-const freshHand = () => ({ hits: 0, expected: 0, missed: 0, extra: 0, offsets: [], nearOffsets: [], wrongPitch: 0, missSpots: {} });
+const freshHand = () => ({ hits: 0, expected: 0, missed: 0, extra: 0, offsets: [], nearOffsets: [], wrongPitch: 0, pitchDiffs: {}, missSpots: {} });
 
 function spawnLoop(k) {
   const d = state.drill; const base = k * state.loopBeats;
@@ -279,7 +282,12 @@ function noteOn(pitch, vel, t) {
     let near = null, nearD = 2;
     for (const i of state.instances) { if (i.hand !== h || i.note !== pitch) continue; const dd = Math.abs(beat - i.beatAbs); if (dd < nearD) { near = i; nearD = dd; } }
     if (near) { const off = (beat - near.beatAbs) * beatMs(); state.stats[h].nearOffsets.push(off); if (!near.matched) near.nearOff = off; }
-    else state.stats[h].wrongPitch++;
+    else {
+      state.stats[h].wrongPitch++;
+      let nt = null, ntD = 1.5;
+      for (const i of state.instances) { if (i.hand !== h) continue; const dd = Math.abs(beat - i.beatAbs); if (dd < ntD) { nt = i; ntD = dd; } }
+      if (nt) { const d = pitch - nt.note; state.stats[h].pitchDiffs[d] = (state.stats[h].pitchDiffs[d] || 0) + 1; }
+    }
   }
   updateCards();
 }
@@ -397,8 +405,13 @@ function tipFor(h, u) {
   const nm = mean(u.nearOffsets);
   if (u.nearOffsets.length >= 4 && u.missed > u.hits && Math.abs(nm) > state.windowMs * .8 && sd(u.nearOffsets) < 120)
     parts.push('<strong>Looks like latency, not you.</strong> Your notes land a consistent ' + (nm > 0 ? '+' : '') + Math.round(nm) + ' ms from the target. Press Calibrate, then try again.');
-  else if (u.wrongPitch > u.hits && u.wrongPitch > 4)
-    parts.push('<strong>Wrong pitches.</strong> Most notes don\'t match any expected note. Check the octave: the keyboard strip shows the last note received.');
+  else if (u.wrongPitch > u.hits && u.wrongPitch > 4) {
+    const [d, c] = Object.entries(u.pitchDiffs).sort((a, b) => b[1] - a[1])[0] || [null, 0];
+    if (d != null && c >= u.wrongPitch * .6 && +d !== 0) {
+      const n = +d, oct = n % 12 === 0 ? Math.abs(n / 12) + ' octave' + (Math.abs(n) > 12 ? 's' : '') : Math.abs(n) + ' semitone' + (Math.abs(n) > 1 ? 's' : '');
+      parts.push('<strong>Keyboard is ' + oct + (n > 0 ? ' high' : ' low') + '.</strong> Your notes arrive ' + oct + (n > 0 ? ' above' : ' below') + ' the drill. ' + (n % 12 === 0 ? 'Set Transpose to ' + (n > 0 ? '−' : '+') + Math.abs(n / 12) + ' oct, or play ' + oct + (n > 0 ? ' lower' : ' higher') + '.' : 'Check the transpose setting on the DEP-10.'));
+    } else parts.push('<strong>Wrong pitches.</strong> Most notes don\'t match any expected note. The keyboard strip shows the last note received; the drill expects middle C = C4 (60).');
+  }
   else if (u.pct != null && u.pct < 70) parts.push('<strong>Lots of misses.</strong> Drop the tempo 10–15 BPM and play this hand alone first.');
   if (Math.abs(u.m) > 35) parts.push(u.m > 0 ? '<strong>Dragging</strong> (late on average). Think of the note starting slightly before the click.' : '<strong>Rushing</strong> (early on average). Breathe and let the click come to you.');
   if (u.d > 60 && u.offsets.length > 6) parts.push('<strong>Uneven.</strong> Timing wanders a lot; the hand is not yet automatic at this tempo.');
@@ -426,8 +439,8 @@ function finishReport() {
     `Two Hands Trainer report — ${s.started.toLocaleString()}`,
     `Drill: ${state.drill.name} · ${s.startTempo}${state.tempo !== s.startTempo ? '→' + state.tempo : ''} BPM · hands: ${state.hands === 'B' ? 'both' : state.hands === 'L' ? 'left only' : 'right only'} · loops: ${loops} · window ±${state.windowMs}ms · split ${noteName(state.split)}`,
     ...hands.map(h => line(h, h === 'L' ? L : R)),
-    `Latency compensation: ${state.latencyMs}ms · near-miss avg: ` + hands.map(h => { const u = h === 'L' ? L : R; return `${h}H ${u.nearOffsets.length ? (mean(u.nearOffsets) > 0 ? '+' : '') + Math.round(mean(u.nearOffsets)) + 'ms (n=' + u.nearOffsets.length + ')' : '–'}${u.wrongPitch ? ', ' + u.wrongPitch + ' unmatched pitches' : ''}`; }).join(' · '),
-    spots.length ? 'Weak spots: ' + spots.slice(0, 5).map(x => `${x.h}H bar ${x.bar} beat ${x.beat} missed ${x.c}/${loops}`).join('; ') : 'Weak spots: none',
+    `Transpose: ${state.shift > 0 ? '+' : ''}${state.shift} · latency compensation: ${state.latencyMs}ms · near-miss avg: ` + hands.map(h => { const u = h === 'L' ? L : R; return `${h}H ${u.nearOffsets.length ? (mean(u.nearOffsets) > 0 ? '+' : '') + Math.round(mean(u.nearOffsets)) + 'ms (n=' + u.nearOffsets.length + ')' : '–'}${u.wrongPitch ? ', ' + u.wrongPitch + ' unmatched pitches' + (Object.keys(u.pitchDiffs).length ? ' (mostly ' + (Object.entries(u.pitchDiffs).sort((a, b) => b[1] - a[1])[0][0] > 0 ? '+' : '') + Object.entries(u.pitchDiffs).sort((a, b) => b[1] - a[1])[0][0] + ' semitones)' : '') : ''}`; }).join(' · '),
+    spots.length ? 'Weak spots: ' + spots.slice(0, 5).map(x => `${x.h}H bar ${x.bar} beat ${x.beat} missed ${x.c}/${Math.max(loops, state.loop + 1)}`).join('; ') : 'Weak spots: none',
     'Per-loop: ' + s.loops.map((r, i) => `${i + 1}:` + hands.map(h => `${h}${r[h].hit}/${r[h].total}`).join(' ')).join('  '),
     'Verdict: ' + verdict,
   ].join('\n');
