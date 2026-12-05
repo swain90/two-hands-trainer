@@ -90,9 +90,10 @@ input[type=range] { width: 140px; accent-color: var(--rh); }
   <span style="flex:1"></span>
   <label class="ctl">Tempo <span><input type="range" id="tempo" min="40" max="140" value="72" aria-label="Tempo"> <b id="tempoVal" style="font-family:var(--mono)">72</b> BPM</span></label>
   <label class="ctl">Split (LH below) <select id="split"><option value="55">G3</option><option value="60" selected>C4 (middle C)</option><option value="64">E4</option></select></label>
-  <label class="ctl">Window <select id="window"><option value="250">Relaxed ±250ms</option><option value="180" selected>Normal ±180ms</option><option value="100">Strict ±100ms</option></select></label>
+  <label class="ctl">Window <select id="window"><option value="300">Loose ±300ms</option><option value="250">Relaxed ±250ms</option><option value="180" selected>Normal ±180ms</option><option value="100">Strict ±100ms</option></select></label>
   <label class="ctl">Hands <span class="seg" id="hands"><button data-h="L" aria-pressed="false">Left</button><button data-h="B" aria-pressed="true">Both</button><button data-h="R" aria-pressed="false">Right</button></span></label>
   <label class="ctl"><span style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="autoTempo"> Auto +2 BPM on clean loops</span></label>
+  <label class="ctl">Latency <span><button id="calib" title="Measures the delay between the click you hear and the note the app receives">Calibrate</button> <b id="latVal" style="font-family:var(--mono)">0</b> ms</span></label>
   <button id="preview">Preview drill</button>
   <button id="start" class="primary">Start</button>
 </div>
@@ -120,7 +121,7 @@ input[type=range] { width: 140px; accent-color: var(--rh); }
       <pre class="coach" id="report" hidden></pre></div>
     <div class="panel card help"><h2>How it works</h2>
       Notes below the split point count as left hand, above as right. Each hand is graded on its own: a note is a hit if you play the right pitch within the timing window; early is shown as −, late as +.<br><br>
-      No keyboard plugged in? Test with the computer keyboard: <kbd>A</kbd>–<kbd>K</kbd> = C4–C5 (right hand), <kbd>Z</kbd>–<kbd>M</kbd> = C3–B3 (left hand).
+      If nearly everything shows as late, press <strong>Calibrate</strong> once: phone speakers and USB add delay, and the app subtracts it afterwards.<br><br>No keyboard plugged in? Test with the computer keyboard: <kbd>A</kbd>–<kbd>K</kbd> = C4–C5 (right hand), <kbd>Z</kbd>–<kbd>M</kbd> = C3–B3 (left hand).
     </div>
   </div>
 </div>
@@ -155,9 +156,10 @@ const state = {
   midi: null, input: null, tempo: 72, split: 60, windowMs: 180, hands: 'B', drill: DRILLS[0],
   playing: false, t0: 0, countInBeats: 4, loopBeats: 8, loop: -1, instances: [], lastSpawned: -1,
   stats: null, held: new Map(), log: [], audio: null, previewing: false, lastMetroBeat: -1, nextClick: 0,
+  latencyMs: 0, calib: null, lastNote: null,
 };
-try { const s = JSON.parse(localStorage.getItem('tht-settings') || '{}'); Object.assign(state, { tempo: s.tempo ?? 72, split: s.split ?? 60, windowMs: s.windowMs ?? 180 }); state.log = JSON.parse(localStorage.getItem('tht-log') || '[]'); } catch (e) {}
-const saveSettings = () => { try { localStorage.setItem('tht-settings', JSON.stringify({ tempo: state.tempo, split: state.split, windowMs: state.windowMs })); } catch (e) {} };
+try { const s = JSON.parse(localStorage.getItem('tht-settings') || '{}'); Object.assign(state, { tempo: s.tempo ?? 72, split: s.split ?? 60, windowMs: s.windowMs ?? 180, latencyMs: s.latencyMs ?? 0 }); state.log = JSON.parse(localStorage.getItem('tht-log') || '[]'); } catch (e) {}
+const saveSettings = () => { try { localStorage.setItem('tht-settings', JSON.stringify({ tempo: state.tempo, split: state.split, windowMs: state.windowMs, latencyMs: state.latencyMs })); } catch (e) {} };
 const beatMs = () => 60000 / state.tempo;
 const NAMES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
 const noteName = p => NAMES[p % 12] + (Math.floor(p / 12) - 1);
@@ -199,11 +201,12 @@ function useInput(input) {
   state.input = input; input.onmidimessage = onMidi; setStatus('Listening: ' + input.name, true);
 }
 function onMidi(ev) {
-  const [st, d1, d2] = ev.data; const cmd = st & 0xf0; const t = ev.timeStamp || performance.now();
+  const [st, d1, d2] = ev.data; const cmd = st & 0xf0; const now = performance.now(); const t = (ev.timeStamp && Math.abs(ev.timeStamp - now) < 5000) ? ev.timeStamp : now;
   if (cmd === 0x90 && d2 > 0) noteOn(d1, d2, t);
   else if (cmd === 0x80 || (cmd === 0x90 && d2 === 0)) noteOff(d1);
 }
 $('connect').onclick = connectMidi;
+$('latVal').textContent = state.latencyMs;
 
 // Computer-keyboard fallback for testing without the piano.
 const KEYMAP = { a:60, w:61, s:62, e:63, d:64, f:65, t:66, g:67, y:68, h:69, u:70, j:71, k:72, z:48, x:50, c:52, v:53, b:55, n:57, m:59 };
@@ -245,7 +248,7 @@ function stop() {
   finishReport();
 }
 $('start').onclick = () => state.playing ? stop() : start();
-const freshHand = () => ({ hits: 0, expected: 0, missed: 0, extra: 0, offsets: [], missSpots: {} });
+const freshHand = () => ({ hits: 0, expected: 0, missed: 0, extra: 0, offsets: [], nearOffsets: [], wrongPitch: 0, missSpots: {} });
 
 function spawnLoop(k) {
   const d = state.drill; const base = k * state.loopBeats;
@@ -258,9 +261,10 @@ function spawnLoop(k) {
 function currentBeat(t) { return (t - state.t0) / beatMs(); }
 
 function noteOn(pitch, vel, t) {
-  state.held.set(pitch, handOf(pitch));
+  state.held.set(pitch, handOf(pitch)); state.lastNote = pitch;
+  if (state.calib) { state.calib.taps.push(t); return; }
   if (!state.playing) return;
-  const beat = currentBeat(t); if (beat < -0.5) return; // count-in, ignore
+  const beat = currentBeat(t - state.latencyMs); if (beat < -0.5) return; // count-in, ignore
   const h = handOf(pitch); if (!activeHands().includes(h)) return;
   const winB = state.windowMs / beatMs();
   let best = null, bestD = Infinity;
@@ -269,7 +273,14 @@ function noteOn(pitch, vel, t) {
     const dd = beat - i.beatAbs; if (Math.abs(dd) <= winB && Math.abs(dd) < bestD) { best = i; bestD = Math.abs(dd); }
   }
   if (best) { best.matched = true; best.pending = false; best.off = (beat - best.beatAbs) * beatMs(); state.stats[h].hits++; state.stats[h].offsets.push(best.off); }
-  else state.stats[h].extra++;
+  else {
+    state.stats[h].extra++;
+    // How far was the nearest expected note of this pitch? (within 2 beats either way)
+    let near = null, nearD = 2;
+    for (const i of state.instances) { if (i.hand !== h || i.note !== pitch) continue; const dd = Math.abs(beat - i.beatAbs); if (dd < nearD) { near = i; nearD = dd; } }
+    if (near) { const off = (beat - near.beatAbs) * beatMs(); state.stats[h].nearOffsets.push(off); if (!near.matched) near.nearOff = off; }
+    else state.stats[h].wrongPitch++;
+  }
   updateCards();
 }
 function noteOff(pitch) { state.held.delete(pitch); }
@@ -341,6 +352,7 @@ function drawRoll(beat) {
     g.beginPath(); g.roundRect(x, y, w, rh - 2, 3); g.fill(); g.globalAlpha = 1;
     if (w > 26) { g.fillStyle = '#15121a'; g.font = '600 10px ' + css('--mono'); g.fillText(noteName(i.note), x + 4, y + rh - 7); }
     if (i.matched && Math.abs(i.off) > 40) { g.fillStyle = css('--fg'); g.font = '10px ' + css('--mono'); g.fillText((i.off > 0 ? '+' : '') + Math.round(i.off), x, y - 3); }
+    else if (i.missed && i.nearOff != null) { g.fillStyle = css('--bad'); g.font = '10px ' + css('--mono'); g.fillText((i.nearOff > 0 ? '+' : '') + Math.round(i.nearOff), x, y - 3); }
   }
   // now line
   g.strokeStyle = css('--now'); g.lineWidth = 2; g.beginPath(); g.moveTo(nowX, 0); g.lineTo(nowX, H); g.stroke();
@@ -355,6 +367,7 @@ function drawKeys() {
   const kw = W / white.length;
   white.forEach((p, i) => { const held = state.held.get(p); g.fillStyle = held ? css(held === 'L' ? '--lh' : '--rh') : (p < state.split ? '#e9e2d6' : '#f4eee4'); g.fillRect(i * kw + .5, 0, kw - 1, H); if (p % 12 === 0) { g.fillStyle = '#8a8178'; g.font = '9px ' + css('--mono'); g.fillText(noteName(p), i * kw + 2, H - 4); } });
   white.forEach((p, i) => { if ([4, 11].includes(p % 12) || p === 108) return; const bp = p + 1; const held = state.held.get(bp); g.fillStyle = held ? css(held === 'L' ? '--lh' : '--rh') : '#1b171f'; g.fillRect(i * kw + kw * .65, 0, kw * .7, H * .6); });
+  if (state.lastNote != null) { g.fillStyle = css('--fg'); g.font = '600 11px ' + css('--mono'); const label = 'last: ' + noteName(state.lastNote) + ' (' + state.lastNote + ')'; g.fillStyle = 'rgba(21,18,26,.75)'; g.fillRect(W - 118, 4, 114, 16); g.fillStyle = css('--fg'); g.fillText(label, W - 114, 16); }
   // split marker
   const si = white.indexOf(state.split); if (si >= 0) { g.strokeStyle = css('--rh'); g.lineWidth = 2; g.beginPath(); g.moveTo(si * kw, 0); g.lineTo(si * kw, H); g.stroke(); }
 }
@@ -381,7 +394,12 @@ function tipFor(h, u) {
   if (!activeHands().includes(h)) return 'Not graded in this mode.';
   if (!u.offsets.length && !u.missed) return '';
   const parts = [];
-  if (u.pct != null && u.pct < 70) parts.push('<strong>Lots of misses.</strong> Drop the tempo 10–15 BPM and play this hand alone first.');
+  const nm = mean(u.nearOffsets);
+  if (u.nearOffsets.length >= 4 && u.missed > u.hits && Math.abs(nm) > state.windowMs * .8 && sd(u.nearOffsets) < 120)
+    parts.push('<strong>Looks like latency, not you.</strong> Your notes land a consistent ' + (nm > 0 ? '+' : '') + Math.round(nm) + ' ms from the target. Press Calibrate, then try again.');
+  else if (u.wrongPitch > u.hits && u.wrongPitch > 4)
+    parts.push('<strong>Wrong pitches.</strong> Most notes don\'t match any expected note. Check the octave: the keyboard strip shows the last note received.');
+  else if (u.pct != null && u.pct < 70) parts.push('<strong>Lots of misses.</strong> Drop the tempo 10–15 BPM and play this hand alone first.');
   if (Math.abs(u.m) > 35) parts.push(u.m > 0 ? '<strong>Dragging</strong> (late on average). Think of the note starting slightly before the click.' : '<strong>Rushing</strong> (early on average). Breathe and let the click come to you.');
   if (u.d > 60 && u.offsets.length > 6) parts.push('<strong>Uneven.</strong> Timing wanders a lot; the hand is not yet automatic at this tempo.');
   if (u.extra > u.hits * .3 && u.hits > 4) parts.push('<strong>Extra notes.</strong> Wrong pitches or doubled presses; check your hand position on the split.');
@@ -408,6 +426,7 @@ function finishReport() {
     `Two Hands Trainer report — ${s.started.toLocaleString()}`,
     `Drill: ${state.drill.name} · ${s.startTempo}${state.tempo !== s.startTempo ? '→' + state.tempo : ''} BPM · hands: ${state.hands === 'B' ? 'both' : state.hands === 'L' ? 'left only' : 'right only'} · loops: ${loops} · window ±${state.windowMs}ms · split ${noteName(state.split)}`,
     ...hands.map(h => line(h, h === 'L' ? L : R)),
+    `Latency compensation: ${state.latencyMs}ms · near-miss avg: ` + hands.map(h => { const u = h === 'L' ? L : R; return `${h}H ${u.nearOffsets.length ? (mean(u.nearOffsets) > 0 ? '+' : '') + Math.round(mean(u.nearOffsets)) + 'ms (n=' + u.nearOffsets.length + ')' : '–'}${u.wrongPitch ? ', ' + u.wrongPitch + ' unmatched pitches' : ''}`; }).join(' · '),
     spots.length ? 'Weak spots: ' + spots.slice(0, 5).map(x => `${x.h}H bar ${x.bar} beat ${x.beat} missed ${x.c}/${loops}`).join('; ') : 'Weak spots: none',
     'Per-loop: ' + s.loops.map((r, i) => `${i + 1}:` + hands.map(h => `${h}${r[h].hit}/${r[h].total}`).join(' ')).join('  '),
     'Verdict: ' + verdict,
@@ -416,6 +435,25 @@ function finishReport() {
   $('copy').onclick = () => { navigator.clipboard.writeText(report).then(() => { $('copy').textContent = 'Copied'; setTimeout(() => $('copy').textContent = 'Copy report', 1500); }).catch(() => { const r = document.createRange(); r.selectNodeContents($('report')); getSelection().removeAllRanges(); getSelection().addRange(r); }); };
   if (loops) { state.log.push({ when: s.started.toISOString(), drill: state.drill.id, tempo: state.tempo, hands: state.hands, L: L.pct, R: R.pct }); state.log = state.log.slice(-200); try { localStorage.setItem('tht-log', JSON.stringify(state.log)); } catch (e) {} }
 }
+
+// ---------- Latency calibration ----------
+// Plays 8 clicks; the player presses any key on each. Median (tap - click) becomes the compensation.
+$('calib').onclick = () => {
+  if (state.playing || state.calib) return;
+  const ac = audio(); const p2a = ac.currentTime - performance.now() / 1000; const bm = 60000 / 80; const N = 8;
+  const t0 = performance.now() + 1200; const clicks = [];
+  for (let i = 0; i < N; i++) { const tp = t0 + i * bm; clicks.push(tp); click(tp / 1000 + p2a, i === 0); }
+  state.calib = { clicks, taps: [] }; $('calib').textContent = 'Tap each click…'; $('calib').disabled = true;
+  $('verdict').textContent = 'Calibrating: press any key exactly on each of the 8 clicks.';
+  setTimeout(() => {
+    const c = state.calib; state.calib = null; $('calib').textContent = 'Calibrate'; $('calib').disabled = false;
+    const offs = c.taps.map(t => { let best = Infinity; for (const k of c.clicks) if (Math.abs(t - k) < Math.abs(best)) best = t - k; return best; }).filter(o => Math.abs(o) < bm / 2);
+    if (offs.length < 4) { $('verdict').textContent = 'Calibration needs at least 4 taps; got ' + offs.length + '. Try again.'; return; }
+    offs.sort((a, b) => a - b); const med = offs[Math.floor(offs.length / 2)];
+    state.latencyMs = Math.round(med); saveSettings(); $('latVal').textContent = state.latencyMs;
+    $('verdict').textContent = 'Latency set to ' + state.latencyMs + ' ms (spread ±' + Math.round(sd(offs)) + '). Notes are now judged ' + Math.abs(state.latencyMs) + ' ms ' + (state.latencyMs > 0 ? 'earlier' : 'later') + ' than received.';
+  }, 1200 + N * bm + 900);
+};
 
 // ---------- Preview (hear the drill once) ----------
 $('preview').onclick = () => {

@@ -16,6 +16,7 @@ Shan is learning piano on a Donner DEP-10 (88 keys, USB-B MIDI out) and struggle
 - `noteOn()` matches an incoming pitch to the nearest unmatched expected note of the same hand within `windowMs`; otherwise counts an extra note. `frame()` marks notes missed once the window closes and schedules clicks.
 - `closeLoop()` records per-loop hit ratios and handles auto-tempo.
 - `finishReport()` builds the plain-text coach report and appends to a localStorage history.
+- Latency: `state.latencyMs` (set by the Calibrate button: 8 clicks at 80 BPM, median tap offset) is subtracted from every incoming note time. Unmatched notes record the offset to the nearest same-pitch expected note in `nearOffsets`, so a systematic lag shows up even when everything misses; `wrongPitch` counts notes with no expected note of that pitch within 2 beats (octave mismatch signal).
 
 ## Next steps
 1. Song mode: parse MIDI (write a small parser, or load a pinned UMD build of a MIDI library from cdnjs), assign hands by track or by split point, loop a bar range, slow tempo, same grading.
