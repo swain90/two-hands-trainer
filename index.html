@@ -88,9 +88,10 @@ input[type=range] { width: 140px; accent-color: var(--rh); }
   <button id="connect">Connect keyboard</button>
   <select id="inputs" aria-label="MIDI input" hidden></select>
   <span style="flex:1"></span>
-  <label class="ctl">Tempo <span><input type="range" id="tempo" min="40" max="140" value="72" aria-label="Tempo"> <b id="tempoVal" style="font-family:var(--mono)">72</b> BPM</span></label>
+  <label class="ctl">Tempo <span><input type="range" id="tempo" min="30" max="140" value="72" aria-label="Tempo"> <b id="tempoVal" style="font-family:var(--mono)">72</b> BPM</span></label>
   <label class="ctl">Split (LH below) <select id="split"><option value="55">G3</option><option value="60" selected>C4 (middle C)</option><option value="64">E4</option></select></label>
   <label class="ctl">Window <select id="window"><option value="300">Loose ±300ms</option><option value="250">Relaxed ±250ms</option><option value="180" selected>Normal ±180ms</option><option value="100">Strict ±100ms</option></select></label>
+  <label class="ctl">Mode <span class="seg" id="mode"><button data-m="wait" aria-pressed="true">Wait</button><button data-m="timed" aria-pressed="false">Timed</button></span></label>
   <label class="ctl">Hands <span class="seg" id="hands"><button data-h="L" aria-pressed="false">Left</button><button data-h="B" aria-pressed="true">Both</button><button data-h="R" aria-pressed="false">Right</button></span></label>
   <label class="ctl"><span style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="autoTempo"> Auto +2 BPM on clean loops</span></label>
   <label class="ctl">Transpose <select id="shift"><option value="24">+2 oct</option><option value="12">+1 oct</option><option value="0" selected>none</option><option value="-12">−1 oct</option><option value="-24">−2 oct</option></select></label>
@@ -121,7 +122,7 @@ input[type=range] { width: 140px; accent-color: var(--rh); }
       <div style="display:flex;gap:8px;margin-top:8px"><button id="copy" disabled>Copy report</button><button id="clearLog">Clear history</button></div>
       <pre class="coach" id="report" hidden></pre></div>
     <div class="panel card help"><h2>How it works</h2>
-      Notes below the split point count as left hand, above as right. Each hand is graded on its own: a note is a hit if you play the right pitch within the timing window; early is shown as −, late as +.<br><br>
+      <strong>Wait</strong> mode has no clock: the outlined notes are next, and the roll moves on when you press them. Learn the pattern here first. <strong>Timed</strong> mode adds the metronome and grades timing: a note is a hit if you play the right pitch within the timing window; early is shown as −, late as +.<br><br>Notes below the split point count as left hand, above as right. Each hand is graded on its own.<br><br>
       If nearly everything shows as late, press <strong>Calibrate</strong> once: phone speakers and USB add delay, and the app subtracts it afterwards.<br><br>No keyboard plugged in? Test with the computer keyboard: <kbd>A</kbd>–<kbd>K</kbd> = C4–C5 (right hand), <kbd>Z</kbd>–<kbd>M</kbd> = C3–B3 (left hand).
     </div>
   </div>
@@ -157,10 +158,10 @@ const state = {
   midi: null, input: null, tempo: 72, split: 60, windowMs: 180, hands: 'B', drill: DRILLS[0],
   playing: false, t0: 0, countInBeats: 4, loopBeats: 8, loop: -1, instances: [], lastSpawned: -1,
   stats: null, held: new Map(), log: [], audio: null, previewing: false, lastMetroBeat: -1, nextClick: 0,
-  latencyMs: 0, calib: null, lastNote: null, shift: 0,
+  latencyMs: 0, calib: null, lastNote: null, shift: 0, mode: 'wait', wait: null,
 };
-try { const s = JSON.parse(localStorage.getItem('tht-settings') || '{}'); Object.assign(state, { tempo: s.tempo ?? 72, split: s.split ?? 60, windowMs: s.windowMs ?? 180, latencyMs: s.latencyMs ?? 0, shift: s.shift ?? 0 }); state.log = JSON.parse(localStorage.getItem('tht-log') || '[]'); } catch (e) {}
-const saveSettings = () => { try { localStorage.setItem('tht-settings', JSON.stringify({ tempo: state.tempo, split: state.split, windowMs: state.windowMs, latencyMs: state.latencyMs, shift: state.shift })); } catch (e) {} };
+try { const s = JSON.parse(localStorage.getItem('tht-settings') || '{}'); Object.assign(state, { tempo: s.tempo ?? 72, split: s.split ?? 60, windowMs: s.windowMs ?? 180, latencyMs: s.latencyMs ?? 0, shift: s.shift ?? 0, mode: s.mode ?? 'wait' }); state.log = JSON.parse(localStorage.getItem('tht-log') || '[]'); } catch (e) {}
+const saveSettings = () => { try { localStorage.setItem('tht-settings', JSON.stringify({ tempo: state.tempo, split: state.split, windowMs: state.windowMs, latencyMs: state.latencyMs, shift: state.shift, mode: state.mode })); } catch (e) {} };
 const beatMs = () => 60000 / state.tempo;
 const NAMES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
 const noteName = p => NAMES[p % 12] + (Math.floor(p / 12) - 1);
@@ -176,6 +177,7 @@ $('tempo').oninput = () => { state.tempo = +$('tempo').value; $('tempoVal').text
 $('split').value = String(state.split); $('split').onchange = () => { state.split = +$('split').value; saveSettings(); };
 $('window').value = String(state.windowMs); $('window').onchange = () => { state.windowMs = +$('window').value; saveSettings(); };
 $('hands').querySelectorAll('button').forEach(b => b.onclick = () => { state.hands = b.dataset.h; $('hands').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); });
+$('mode').querySelectorAll('button').forEach(b => { b.setAttribute('aria-pressed', b.dataset.m === state.mode); b.onclick = () => { if (state.playing) return; state.mode = b.dataset.m; saveSettings(); $('mode').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); updateCards(); }; });
 $('clearLog').onclick = () => { state.log = []; try { localStorage.removeItem('tht-log'); } catch (e) {} $('verdict').textContent = 'History cleared.'; };
 
 // ---------- MIDI ----------
@@ -235,6 +237,8 @@ const audioAt = perfMs => perfMs / 1000 + perfToAudio;
 
 // ---------- Transport ----------
 function start() {
+  if (state.mode === 'wait') return startWait();
+  state.wait = null;
   const ac = audio(); perfToAudio = ac.currentTime - performance.now() / 1000;
   state.playing = true; state.t0 = performance.now() + state.countInBeats * beatMs();
   state.loop = -1; state.instances = []; state.lastSpawned = -1; state.lastMetroBeat = -1; state.nextClick = -state.countInBeats;
@@ -245,6 +249,7 @@ function start() {
 }
 function stop() {
   state.playing = false; $('start').textContent = 'Start'; $('preview').disabled = false;
+  if (state.wait) { finishReport(); return; }
   // Resolve any instances still inside their window.
   const beat = currentBeat(performance.now());
   for (const i of state.instances) if (i.pending && !i.matched && beat > i.beatAbs) { i.pending = false; i.missed = true; state.stats[i.hand].missed++; }
@@ -263,12 +268,55 @@ function spawnLoop(k) {
 }
 function currentBeat(t) { return (t - state.t0) / beatMs(); }
 
+// ---------- Wait mode: no clock; advance when the current step is played ----------
+function buildSteps() {
+  const d = state.drill; const map = new Map();
+  for (const h of activeHands()) for (const ev of (h === 'L' ? d.lh : d.rh)) {
+    const key = Math.round(ev.b * 1000); if (!map.has(key)) map.set(key, { b: ev.b, notes: [], stumbled: {} });
+    map.get(key).notes.push({ hand: h, note: ev.note, len: ev.len, b: ev.b, beatAbs: ev.b, matched: false, missed: false, off: 0 });
+  }
+  return [...map.values()].sort((a, b) => a.b - b.b);
+}
+function startWait() {
+  const steps = buildSteps();
+  state.wait = { steps, cursor: 0, view: steps[0].b, loop: 0 };
+  state.playing = true; state.loop = 0; state.instances = steps.flatMap(st => st.notes);
+  state.stats = { L: freshHand(), R: freshHand(), loops: [], startTempo: state.tempo, started: new Date(), wait: true };
+  $('start').textContent = 'Stop'; $('preview').disabled = true; $('copy').disabled = true; $('report').hidden = true;
+  $('verdict').textContent = 'Wait mode: play the outlined notes. No rush.';
+  updateCards();
+}
+function waitNote(pitch, h) {
+  const w = state.wait, st = w.steps[w.cursor];
+  const target = st.notes.find(n => n.hand === h && n.note === pitch && !n.matched);
+  if (target) { target.matched = true; state.stats[h].hits++; state.stats[h].expected++; }
+  else {
+    state.stats[h].extra++; st.stumbled[h] = true;
+    const key = h + '|' + st.b; state.stats[h].missSpots[key] = (state.stats[h].missSpots[key] || 0) + 1;
+    const exp = st.notes.filter(n => n.hand === h);
+    if (exp.length) { const near = exp.reduce((a, n) => Math.abs(n.note - pitch) < Math.abs(a.note - pitch) ? n : a); const d = pitch - near.note; state.stats[h].pitchDiffs[d] = (state.stats[h].pitchDiffs[d] || 0) + 1; state.stats[h].wrongPitch++; }
+  }
+  if (st.notes.every(n => n.matched)) {
+    w.cursor++;
+    if (w.cursor >= w.steps.length) {
+      const res = {};
+      for (const hh of activeHands()) { const mine = w.steps.flatMap(x => x.notes.filter(n => n.hand === hh)); const clean = w.steps.filter(x => !x.stumbled[hh]).flatMap(x => x.notes.filter(n => n.hand === hh)).length; res[hh] = { hit: clean, total: mine.length }; }
+      state.stats.loops.push(res); w.loop++; state.loop = w.loop;
+      for (const x of w.steps) { x.stumbled = {}; for (const n of x.notes) n.matched = false; }
+      w.cursor = 0; w.view = w.steps[0].b - 1.5; // brief scroll-in from the left
+      $('verdict').textContent = 'Loop ' + w.loop + ' done' + (Object.values(res).every(r => r.hit === r.total) ? ', clean.' : '.') + ' Again…';
+    }
+  }
+  updateCards();
+}
+
 function noteOn(pitch, vel, t) {
   state.held.set(pitch, handOf(pitch)); state.lastNote = pitch;
   if (state.calib) { state.calib.taps.push(t); return; }
   if (!state.playing) return;
-  const beat = currentBeat(t - state.latencyMs); if (beat < -0.5) return; // count-in, ignore
   const h = handOf(pitch); if (!activeHands().includes(h)) return;
+  if (state.wait) return waitNote(pitch, h);
+  const beat = currentBeat(t - state.latencyMs); if (beat < -0.5) return; // count-in, ignore
   const winB = state.windowMs / beatMs();
   let best = null, bestD = Infinity;
   for (const i of state.instances) {
@@ -297,7 +345,12 @@ function noteOff(pitch) { state.held.delete(pitch); }
 let lastBeatLit = -1;
 function frame() {
   const now = performance.now();
-  if (state.playing) {
+  if (state.playing && state.wait) {
+    const w = state.wait; const target = w.steps[w.cursor].b; w.view += (target - w.view) * 0.18;
+    const bi = Math.floor(target + 1e-6); const dots = $('beats').querySelectorAll('span'); dots.forEach((d, j) => d.classList.toggle('hit', bi % 4 === j));
+    $('loopCount').textContent = 'bar ' + (Math.floor(bi / 4) + 1) + ' · loop ' + (w.loop + 1) + ' · step ' + (w.cursor + 1) + '/' + w.steps.length;
+    drawRoll(w.view, w.steps[w.cursor]);
+  } else if (state.playing) {
     const beat = currentBeat(now); const winB = state.windowMs / beatMs();
     // metronome scheduling with 120ms lookahead
     while (state.nextClick * beatMs() + state.t0 < now + 120) {
@@ -333,7 +386,7 @@ function closeLoop(k) {
 const roll = $('roll'), keys = $('keys');
 function fit(c) { const r = c.getBoundingClientRect(); const dpr = window.devicePixelRatio || 1; if (c.width !== Math.round(r.width * dpr) || c.height !== Math.round(r.height * dpr)) { c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr); } const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); return [g, r.width, r.height]; }
 const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
-function drawRoll(beat) {
+function drawRoll(beat, step) {
   const [g, W, H] = fit(roll); g.clearRect(0, 0, W, H);
   const nowX = W * .22, ppb = (W - nowX) / 4.2, lanes = { R: [8, H / 2 - 6], L: [H / 2 + 6, H - 8] };
   const d = state.drill; const hands = activeHands();
@@ -358,13 +411,14 @@ function drawRoll(beat) {
     g.fillStyle = i.missed ? css('--bad') : i.matched ? css('--good') : css(i.hand === 'L' ? '--lh' : '--rh');
     g.globalAlpha = i.missed || i.matched ? .85 : (x + w < nowX ? .3 : 1);
     g.beginPath(); g.roundRect(x, y, w, rh - 2, 3); g.fill(); g.globalAlpha = 1;
+    if (step && step.notes.includes(i) && !i.matched) { g.strokeStyle = css('--now'); g.lineWidth = 2; g.beginPath(); g.roundRect(x - 1.5, y - 1.5, w + 3, rh + 1, 4); g.stroke(); }
     if (w > 26) { g.fillStyle = '#15121a'; g.font = '600 10px ' + css('--mono'); g.fillText(noteName(i.note), x + 4, y + rh - 7); }
     if (i.matched && Math.abs(i.off) > 40) { g.fillStyle = css('--fg'); g.font = '10px ' + css('--mono'); g.fillText((i.off > 0 ? '+' : '') + Math.round(i.off), x, y - 3); }
     else if (i.missed && i.nearOff != null) { g.fillStyle = css('--bad'); g.font = '10px ' + css('--mono'); g.fillText((i.nearOff > 0 ? '+' : '') + Math.round(i.nearOff), x, y - 3); }
   }
   // now line
   g.strokeStyle = css('--now'); g.lineWidth = 2; g.beginPath(); g.moveTo(nowX, 0); g.lineTo(nowX, H); g.stroke();
-  if (beat != null && beat < 0) { g.fillStyle = css('--rh'); g.font = '700 28px ' + css('--display'); g.fillText(String(Math.ceil(-beat)), nowX + 12, H / 2 + 10); }
+  if (beat != null && beat < 0 && !state.wait) { g.fillStyle = css('--rh'); g.font = '700 28px ' + css('--display'); g.fillText(String(Math.ceil(-beat)), nowX + 12, H / 2 + 10); }
 }
 function pitchRange(evs) { const ps = evs.map(e => e.note); return [Math.min(...ps) - 1, Math.max(...ps) + 1]; }
 function previewInstances() { const d = state.drill; const out = []; for (const h of ['L', 'R']) for (const e of (h === 'L' ? d.lh : d.rh)) out.push({ hand: h, note: e.note, len: e.len, beatAbs: e.b, matched: false, missed: false, off: 0 }); return out; }
@@ -384,14 +438,16 @@ function drawKeys() {
 const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
 const sd = a => { if (a.length < 2) return 0; const m = mean(a); return Math.sqrt(mean(a.map(x => (x - m) ** 2))); };
 function handSummary(h) {
-  const s = state.stats[h]; const total = s.hits + s.missed; const pct = total ? Math.round(100 * s.hits / total) : null;
+  const s = state.stats[h];
+  if (state.stats.wait) { const total = s.hits + s.extra; return { pct: total ? Math.round(100 * s.hits / total) : null, total: s.hits, m: 0, d: 0, ...s }; }
+  const total = s.hits + s.missed; const pct = total ? Math.round(100 * s.hits / total) : null;
   return { pct, total, m: mean(s.offsets), d: sd(s.offsets), ...s };
 }
 function updateCards() {
   if (!state.stats) return;
   for (const h of ['L', 'R']) {
     const p = h.toLowerCase() + 'h'; const u = handSummary(h);
-    $(p + 'Pct').innerHTML = (u.pct == null ? '–' : u.pct + '%') + '<small>on time</small>';
+    $(p + 'Pct').innerHTML = (u.pct == null ? '–' : u.pct + '%') + '<small>' + (state.stats.wait ? 'right key' : 'on time') + '</small>';
     $(p + 'Hits').textContent = u.hits + ' / ' + u.total; $(p + 'Miss').textContent = u.missed; $(p + 'Extra').textContent = u.extra;
     $(p + 'Off').textContent = u.offsets.length ? (u.m > 0 ? '+' : '') + Math.round(u.m) + ' ms' : '–';
     $(p + 'Sd').textContent = u.offsets.length > 1 ? '±' + Math.round(u.d) + ' ms' : '–';
@@ -400,6 +456,19 @@ function updateCards() {
 }
 function tipFor(h, u) {
   if (!activeHands().includes(h)) return 'Not graded in this mode.';
+  if (state.stats && state.stats.wait) {
+    if (!u.hits && !u.extra) return 'Press the outlined note' + (state.hands === 'B' ? 's' : '') + ' to begin.';
+    const parts = [];
+    if (u.wrongPitch > 4 && u.wrongPitch > u.hits) {
+      const [d, c] = Object.entries(u.pitchDiffs).sort((a, b) => b[1] - a[1])[0] || [null, 0];
+      if (d != null && c >= u.wrongPitch * .6 && Math.abs(+d) % 12 === 0) { const n = +d; parts.push('<strong>Wrong octave.</strong> You are playing ' + Math.abs(n / 12) + ' octave' + (Math.abs(n) > 12 ? 's' : '') + (n > 0 ? ' too high' : ' too low') + '. Move your hand, or set Transpose to ' + (n > 0 ? '−' : '+') + Math.abs(n / 12) + ' oct.'); }
+      else parts.push('<strong>Hunting for keys.</strong> Watch the note names on the roll; the drill expects middle C = C4.');
+    }
+    else if (u.pct != null && u.pct < 80) parts.push('<strong>Still learning the pattern.</strong> That is what this mode is for; keep looping until the wrong presses stop.');
+    else if (u.pct >= 95 && state.stats.loops.length >= 3) parts.push('<strong>You know this pattern.</strong> Switch Mode to Timed at 50 BPM.');
+    else if (u.pct >= 80) parts.push('Getting there. A couple more clean loops.');
+    return parts.join(' ');
+  }
   if (!u.offsets.length && !u.missed) return '';
   const parts = [];
   const nm = mean(u.nearOffsets);
@@ -427,6 +496,24 @@ function finishReport() {
   const loops = s.loops.length;
   const line = (h, u) => `${h === 'L' ? 'LH' : 'RH'}: ${u.hits}/${u.total} on time (${u.pct ?? 0}%), ${u.missed} missed, ${u.extra} extra · avg ${u.m > 0 ? '+' : ''}${Math.round(u.m)}ms (${u.m > 20 ? 'late' : u.m < -20 ? 'early' : 'centred'}) · spread ±${Math.round(u.d)}ms`;
   let verdict;
+  if (s.wait) {
+    const worst = hands.map(h => (h === 'L' ? L : R).pct ?? 0).reduce((a, b) => Math.min(a, b), 100);
+    verdict = !loops ? 'Stopped before finishing a loop.' : worst >= 95 && loops >= 3 ? `Pattern learned (${worst}% right-key over ${loops} loops). Switch Mode to Timed at 50 BPM.` : worst >= 80 ? `Nearly there (${worst}% right-key). Two or three more clean loops, then try Timed at 50 BPM.` : `Still learning the pattern (${worst}% right-key). Stay in Wait mode; say the note names out loud as you press them.`;
+    $('verdict').textContent = verdict;
+    const wline = (h, u) => `${h === 'L' ? 'LH' : 'RH'}: ${u.hits} right, ${u.extra} wrong presses (${u.pct ?? 0}% right-key)` + (u.wrongPitch && Object.keys(u.pitchDiffs).length ? ` · wrong presses mostly ${(+Object.entries(u.pitchDiffs).sort((a, b) => b[1] - a[1])[0][0] > 0 ? '+' : '')}${Object.entries(u.pitchDiffs).sort((a, b) => b[1] - a[1])[0][0]} semitones from the target` : '');
+    const report = [
+      `Two Hands Trainer report — ${s.started.toLocaleString()}`,
+      `Drill: ${state.drill.name} · WAIT mode (no clock) · hands: ${state.hands === 'B' ? 'both' : state.hands === 'L' ? 'left only' : 'right only'} · loops: ${loops} · transpose ${state.shift > 0 ? '+' : ''}${state.shift}`,
+      ...hands.map(h => wline(h, h === 'L' ? L : R)),
+      spots.length ? 'Stumbles: ' + spots.slice(0, 5).map(x => `${x.h}H bar ${x.bar} beat ${x.beat} ×${x.c}`).join('; ') : 'Stumbles: none',
+      'Per-loop clean notes: ' + s.loops.map((r, i) => `${i + 1}:` + hands.map(h => `${h}${r[h].hit}/${r[h].total}`).join(' ')).join('  '),
+      'Verdict: ' + verdict,
+    ].join('\n');
+    $('report').textContent = report; $('report').hidden = false; $('copy').disabled = false;
+    $('copy').onclick = () => { navigator.clipboard.writeText(report).then(() => { $('copy').textContent = 'Copied'; setTimeout(() => $('copy').textContent = 'Copy report', 1500); }).catch(() => { const r = document.createRange(); r.selectNodeContents($('report')); getSelection().removeAllRanges(); getSelection().addRange(r); }); };
+    if (loops) { state.log.push({ when: s.started.toISOString(), drill: state.drill.id, mode: 'wait', hands: state.hands, L: L.pct, R: R.pct }); state.log = state.log.slice(-200); try { localStorage.setItem('tht-log', JSON.stringify(state.log)); } catch (e) {} }
+    return;
+  }
   if (!loops) verdict = 'Stopped before finishing a loop.';
   else if (hands.length === 2) {
     const weaker = (L.pct ?? 0) < (R.pct ?? 0) ? 'left' : 'right'; const gap = Math.abs((L.pct ?? 0) - (R.pct ?? 0));

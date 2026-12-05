@@ -15,6 +15,7 @@ Shan is learning piano on a Donner DEP-10 (88 keys, USB-B MIDI out) and struggle
 - `state`: transport (`t0`, `loop`, `instances` = expected notes spawned per loop), per-hand `stats`, held notes.
 - `noteOn()` matches an incoming pitch to the nearest unmatched expected note of the same hand within `windowMs`; otherwise counts an extra note. `frame()` marks notes missed once the window closes and schedules clicks.
 - `closeLoop()` records per-loop hit ratios and handles auto-tempo.
+- Wait mode (`state.mode === 'wait'`, the default): `buildSteps()` groups the drill's notes by beat position; `waitNote()` matches presses against the current step, counts wrong presses as `extra`, and advances when the step is complete. No metronome, no timing grade; the report measures right-key % and recommends Timed mode at 50 BPM once a hand is ≥95% over 3 loops. Timed mode is the original clock-driven path.
 - `finishReport()` builds the plain-text coach report and appends to a localStorage history.
 - Latency: `state.latencyMs` (set by the Calibrate button: 8 clicks at 80 BPM, median tap offset) is subtracted from every incoming note time. Unmatched notes record the offset to the nearest same-pitch expected note in `nearOffsets`, so a systematic lag shows up even when everything misses; `wrongPitch` counts notes with no expected note of that pitch within 2 beats (octave mismatch signal).
 
