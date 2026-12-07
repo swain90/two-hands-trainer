@@ -4,7 +4,7 @@
 Shan is learning piano on a Donner DEP-10 (88 keys, USB-B MIDI out) and struggles most with playing both hands together. This app grades each hand separately so the weak hand is visible, and produces a report Claude can coach from. Target pieces (user-supplied files only, never transcribed here): Aerith's Theme, To Zanarkand, Tifa's Theme, Theme of Love.
 
 ## Constraints
-- Single `index.html`, no build step, no frameworks. Served from GitHub Pages and opened on a Pixel phone (Chrome for Android) or a laptop. Must stay usable at phone width.
+- Single `index.html` (plus `manifest.json` and two PNG icons for Add-to-Home-screen), no build step, no frameworks. Served from GitHub Pages and opened on a Pixel phone (Chrome for Android) or a laptop. Must stay usable at phone width, and in phone landscape (`@media (orientation: landscape) and (max-height: 520px)` collapses the settings behind the ⚙ button and shrinks the side column; ⛶ requests fullscreen and locks landscape).
 - Web MIDI is the input. Do not add audio pitch detection or webcam tracking.
 - Never embed note data for copyrighted songs. Song mode loads the user's own MIDI/MusicXML files.
 - Drill patterns in `DRILLS` are original exercises; keep new ones original.

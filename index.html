@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Two Hands Trainer</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#15121a">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Manrope:wght@400;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
 /* Layout: one-screen practice stand. Transport + drill picker on top, scrolling roll in the middle,
@@ -78,6 +80,31 @@ input[type=range] { width: 140px; accent-color: var(--rh); }
 .help { font-size: 12px; color: var(--muted); line-height: 1.5; }
 .help kbd { font-family: var(--mono); background: var(--panel-2); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; }
 @media (max-width: 860px) { .main { grid-template-columns: 1fr; } .side { overflow: visible; } }
+.settings { display: contents; }
+.compact-only { display: none; }
+#fs { font-size: 15px; padding: 5px 9px; }
+/* Phone held sideways: a short, wide screen. Chrome on the roll and keys; everything else shrinks or folds away. */
+@media (orientation: landscape) and (max-height: 520px) {
+  body { gap: 6px; padding-block: 4px; }
+  h1, .status span:not(.dot), #drillDesc, .help, .kv, #clearLog { display: none; }
+  .compact-only { display: inline-block; }
+  .settings { display: none; }
+  body.show-settings .settings { display: contents; }
+  .top { gap: 6px 10px; }
+  button, select { padding: 5px 9px; font-size: 13px; }
+  label.ctl { font-size: 10px; gap: 2px; }
+  .main { grid-template-columns: 1fr 170px; gap: 6px; }
+  .stage { gap: 4px; }
+  .drillbar { padding: 4px 8px; gap: 6px 12px; }
+  #roll { min-height: 120px; }
+  #keys { height: 48px; }
+  .card { padding: 8px 10px; } .card h2 { margin-bottom: 4px; }
+  .big { font-size: 22px; } .big small { font-size: 11px; }
+  .tip { font-size: 11px; margin-top: 4px; }
+  .side { overflow: auto; }
+  .coach { max-height: 90px; font-size: 10px; }
+  #copy { padding: 4px 8px; font-size: 12px; }
+}
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
@@ -88,15 +115,19 @@ input[type=range] { width: 140px; accent-color: var(--rh); }
   <button id="connect">Connect keyboard</button>
   <select id="inputs" aria-label="MIDI input" hidden></select>
   <span style="flex:1"></span>
+  <div class="settings" id="settings">
   <label class="ctl">Tempo <span><input type="range" id="tempo" min="30" max="140" value="72" aria-label="Tempo"> <b id="tempoVal" style="font-family:var(--mono)">72</b> BPM</span></label>
   <label class="ctl">Split (LH below) <select id="split"><option value="55">G3</option><option value="60" selected>C4 (middle C)</option><option value="64">E4</option></select></label>
   <label class="ctl">Window <select id="window"><option value="300">Loose ±300ms</option><option value="250">Relaxed ±250ms</option><option value="180" selected>Normal ±180ms</option><option value="100">Strict ±100ms</option></select></label>
-  <label class="ctl">Mode <span class="seg" id="mode"><button data-m="wait" aria-pressed="true">Wait</button><button data-m="timed" aria-pressed="false">Timed</button></span></label>
-  <label class="ctl">Hands <span class="seg" id="hands"><button data-h="L" aria-pressed="false">Left</button><button data-h="B" aria-pressed="true">Both</button><button data-h="R" aria-pressed="false">Right</button></span></label>
   <label class="ctl"><span style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="autoTempo"> Auto +2 BPM on clean loops</span></label>
   <label class="ctl">Transpose <select id="shift"><option value="24">+2 oct</option><option value="12">+1 oct</option><option value="0" selected>none</option><option value="-12">−1 oct</option><option value="-24">−2 oct</option></select></label>
   <label class="ctl">Latency <span><button id="calib" title="Measures the delay between the click you hear and the note the app receives">Calibrate</button> <b id="latVal" style="font-family:var(--mono)">0</b> ms</span></label>
   <button id="preview">Preview drill</button>
+  </div>
+  <label class="ctl">Mode <span class="seg" id="mode"><button data-m="wait" aria-pressed="true">Wait</button><button data-m="timed" aria-pressed="false">Timed</button></span></label>
+  <label class="ctl">Hands <span class="seg" id="hands"><button data-h="L" aria-pressed="false">Left</button><button data-h="B" aria-pressed="true">Both</button><button data-h="R" aria-pressed="false">Right</button></span></label>
+  <button id="gear" class="compact-only" aria-pressed="false" aria-controls="settings" title="Settings">⚙</button>
+  <button id="fs" title="Fullscreen, landscape" class="compact-only">⛶</button>
   <button id="start" class="primary">Start</button>
 </div>
 
@@ -178,6 +209,14 @@ $('split').value = String(state.split); $('split').onchange = () => { state.spli
 $('window').value = String(state.windowMs); $('window').onchange = () => { state.windowMs = +$('window').value; saveSettings(); };
 $('hands').querySelectorAll('button').forEach(b => b.onclick = () => { state.hands = b.dataset.h; $('hands').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); });
 $('mode').querySelectorAll('button').forEach(b => { b.setAttribute('aria-pressed', b.dataset.m === state.mode); b.onclick = () => { if (state.playing) return; state.mode = b.dataset.m; saveSettings(); $('mode').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); updateCards(); }; });
+$('gear').onclick = () => { const on = document.body.classList.toggle('show-settings'); $('gear').setAttribute('aria-pressed', on); };
+$('fs').onclick = async () => {
+  try {
+    if (document.fullscreenElement) { await document.exitFullscreen(); return; }
+    await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+    if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape').catch(() => {});
+  } catch (e) {}
+};
 $('clearLog').onclick = () => { state.log = []; try { localStorage.removeItem('tht-log'); } catch (e) {} $('verdict').textContent = 'History cleared.'; };
 
 // ---------- MIDI ----------
